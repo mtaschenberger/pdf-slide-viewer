@@ -1,0 +1,97 @@
+name: Build and test
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+  workflow_call:
+    inputs:
+      version:
+        description: Numeric release version
+        type: string
+        default: 0.0.0
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Build ${{ matrix.platform }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: macos-15
+            platform: darwin-arm64
+          - runner: macos-15-intel
+            platform: darwin-amd64
+          - runner: ubuntu-24.04
+            platform: linux-amd64
+          - runner: windows-2025
+            platform: windows-amd64
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 30
+    defaults:
+      run:
+        shell: bash
+    env:
+      VERSION: ${{ inputs.version || '0.0.0' }}
+      BUILD_FRONTEND: '0'
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: go.mod
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '24'
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - name: Install Linux build dependencies
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y build-essential pkg-config libgtk-4-dev libwebkitgtk-6.0-dev libx11-dev
+      - name: Build frontend
+        working-directory: frontend
+        run: npm ci && npm run build
+      - name: Browser integration tests
+        if: runner.os == 'Linux'
+        working-directory: frontend
+        run: |
+          npx playwright install --with-deps chromium
+          npm run test:integration
+      - name: Go checks
+        run: |
+          go test -race ./...
+          go vet ./...
+      - name: Package macOS app (unsigned)
+        if: runner.os == 'macOS'
+        run: |
+          ./scripts/package-macos.sh
+          mkdir -p dist
+          ditto -c -k --sequesterRsrc --keepParent 'build/bin/PDF Slide Viewer.app' "dist/pdf-slide-viewer-${VERSION}-${{ matrix.platform }}.zip"
+      - name: Package Linux binary
+        if: runner.os == 'Linux'
+        run: |
+          ./scripts/build.sh
+          mkdir -p dist
+          tar -czf "dist/pdf-slide-viewer-${VERSION}-${{ matrix.platform }}.tar.gz" -C build/bin pdf-viewer -C "$GITHUB_WORKSPACE" README.md
+      - name: Package Windows binary
+        if: runner.os == 'Windows'
+        run: ./scripts/build.sh
+      - name: Archive Windows binary
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force dist | Out-Null
+          Compress-Archive -Path build/bin/pdf-viewer.exe,README.md -DestinationPath "dist/pdf-slide-viewer-$env:VERSION-${{ matrix.platform }}.zip"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: build-${{ matrix.platform }}
+          path: dist/*
+          if-no-files-found: error
+          retention-days: 14

@@ -101,3 +101,29 @@ func (s *State) Take() Snapshot {
 	}
 	return s.value
 }
+
+// MoveLive steps the live page, clamped to the document, and cues the page
+// after it so presenter clickers (Left/Right, PageUp/PageDown) drive the show.
+func (s *State) MoveLive(delta int) Snapshot {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.value.PageCount == 0 {
+		return s.value
+	}
+	live := s.value.Live
+	if delta > 0 {
+		live += min(delta, s.value.PageCount-live)
+	} else if delta < 0 {
+		if delta <= -(live - 1) {
+			live = 1
+		} else {
+			live += delta
+		}
+	}
+	cue := min(live+1, s.value.PageCount)
+	if live != s.value.Live || cue != s.value.Cue {
+		s.value.Live, s.value.Cue = live, cue
+		s.value.Revision++
+	}
+	return s.value
+}

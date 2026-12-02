@@ -73,6 +73,16 @@ export const Call = {
             emit();
           }
           break;
+        case "MoveLive":
+          if (args[0] === state.generation) {
+            state.live = Math.max(
+              1,
+              Math.min(state.pageCount, state.live + args[1]),
+            );
+            state.cue = Math.min(state.pageCount, state.live + 1);
+            emit();
+          }
+          break;
         case "Cue":
           if (args[0] === state.generation) {
             state.cue = Math.max(1, Math.min(state.pageCount, args[1]));

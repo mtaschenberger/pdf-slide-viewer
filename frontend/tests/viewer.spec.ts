@@ -25,22 +25,30 @@ test("real PDF renders, cue browsing stays independent, take syncs audience", as
       audience.locator("canvas").evaluate((c: HTMLCanvasElement) => c.width),
     )
     .toBeGreaterThan(0);
-  await operator.keyboard.press("ArrowRight");
+  await operator.keyboard.press("ArrowDown");
   await expect(operator.locator("#cue-label")).toHaveText("3 / 4");
   await expect(operator.locator("#live-label")).toHaveText("1 / 4");
   await audience.keyboard.press("Enter");
   await expect(operator.locator("#live-label")).toHaveText("3 / 4");
   await expect(operator.locator("#cue-label")).toHaveText("4 / 4");
-  await operator.keyboard.press("ArrowRight");
+  await operator.keyboard.press("ArrowDown");
   await expect(operator.locator("#cue-label")).toHaveText("4 / 4");
-  await audience.keyboard.press("ArrowLeft");
+  await audience.keyboard.press("ArrowUp");
   await expect(operator.locator("#cue-label")).toHaveText("3 / 4");
   await audience.keyboard.press("ArrowUp");
   await expect(operator.locator("#cue-label")).toHaveText("2 / 4");
   await expect(operator.locator("#live-label")).toHaveText("3 / 4");
   await operator.keyboard.press("Enter");
   await expect(operator.locator("#live-label")).toHaveText("2 / 4");
-  await audience.keyboard.press("ArrowDown");
+  await audience.keyboard.press("ArrowRight");
+  await expect(operator.locator("#live-label")).toHaveText("3 / 4");
+  await expect(operator.locator("#cue-label")).toHaveText("4 / 4");
+  await operator.keyboard.press("ArrowLeft");
+  await expect(operator.locator("#live-label")).toHaveText("2 / 4");
+  await expect(operator.locator("#cue-label")).toHaveText("3 / 4");
+  await audience.keyboard.press("PageDown");
+  await expect(operator.locator("#live-label")).toHaveText("3 / 4");
+  await operator.keyboard.press("ArrowDown");
   await expect(operator.locator("#cue-label")).toHaveText("4 / 4");
   await audience.keyboard.press("Space");
   await expect(operator.locator("#live-label")).toHaveText("4 / 4");

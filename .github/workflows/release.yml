@@ -1,0 +1,108 @@
+name: Release
+
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  version:
+    runs-on: ubuntu-24.04
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+    steps:
+      - name: Validate release tag
+        id: version
+        env:
+          REF_TYPE: ${{ github.ref_type }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          if [[ "$REF_TYPE" != tag || ! "$TAG" =~ ^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]]; then
+            echo 'Run from a tag named vMAJOR.MINOR.PATCH (for example v0.1.0).' >&2
+            exit 1
+          fi
+          echo "version=${TAG#v}" >> "$GITHUB_OUTPUT"
+
+  build:
+    needs: version
+    uses: ./.github/workflows/ci.yml
+    with:
+      version: ${{ needs.version.outputs.version }}
+
+  sign-macos:
+    needs: [version, build]
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: macos-15
+            arch: arm64
+          - runner: macos-15-intel
+            arch: amd64
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: build-darwin-${{ matrix.arch }}
+          path: unsigned
+      - name: Ad hoc sign macOS app
+        env:
+          VERSION: ${{ needs.version.outputs.version }}
+          ARCH: ${{ matrix.arch }}
+        run: |
+          mkdir -p build/bin dist
+          ditto -x -k "unsigned/pdf-slide-viewer-${VERSION}-darwin-${ARCH}.zip" build/bin
+          ./scripts/sign-macos.sh "dist/pdf-slide-viewer-${VERSION}-darwin-${ARCH}.zip"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release-darwin-${{ matrix.arch }}
+          path: dist/*.zip
+          if-no-files-found: error
+          retention-days: 14
+
+  draft-release:
+    needs: [version, build, sign-macos]
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: release-darwin-*
+          path: dist
+          merge-multiple: true
+      - uses: actions/download-artifact@v4
+        with:
+          name: build-linux-amd64
+          path: dist
+      - uses: actions/download-artifact@v4
+        with:
+          name: build-windows-amd64
+          path: dist
+      - name: Checksums and draft release
+        working-directory: dist
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          shasum -a 256 *.zip *.tar.gz > SHA256SUMS.txt
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            test "$(gh release view "$TAG" --json isDraft --jq .isDraft)" = true || {
+              echo 'Refusing to replace assets on a published release.' >&2; exit 1;
+            }
+          else
+            gh release create "$TAG" --verify-tag --draft --title "PDF Slide Viewer $TAG" --generate-notes --notes "macOS downloads are ad hoc signed and are not notarized by Apple. After extracting and trying to open the app, use System Settings → Privacy & Security → Open Anyway if macOS blocks it. Company policy may restrict this override. Windows downloads are unsigned."
+          fi
+          gh release upload "$TAG" *.zip *.tar.gz SHA256SUMS.txt --clobber

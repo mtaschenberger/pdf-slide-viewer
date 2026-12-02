@@ -51,6 +51,22 @@ func TestCueTakeAndBounds(t *testing.T) {
 	if got.Cue != 1 {
 		t.Fatal(got)
 	}
+	got = s.MoveLive(1)
+	if got.Live != 2 || got.Cue != 3 {
+		t.Fatal(got)
+	}
+	got = s.MoveLive(math.MaxInt)
+	if got.Live != 4 || got.Cue != 4 {
+		t.Fatal(got)
+	}
+	got = s.MoveLive(-1)
+	if got.Live != 3 || got.Cue != 4 {
+		t.Fatal(got)
+	}
+	got = s.MoveLive(math.MinInt)
+	if got.Live != 1 || got.Cue != 2 {
+		t.Fatal(got)
+	}
 	old := got.Generation
 	got = s.Clear()
 	if got.Generation != old+1 || got.Live != 0 || got.PageCount != 0 {

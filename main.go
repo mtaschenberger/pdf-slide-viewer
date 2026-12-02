@@ -99,6 +99,14 @@ func (s *Service) Move(gen uint64, delta int) presentation.Snapshot {
 	}
 	return s.emit(s.state.MoveCue(delta))
 }
+func (s *Service) MoveLive(gen uint64, delta int) presentation.Snapshot {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.state.Snapshot().Generation != gen {
+		return s.state.Snapshot()
+	}
+	return s.emit(s.state.MoveLive(delta))
+}
 func (s *Service) Take(gen uint64) presentation.Snapshot {
 	s.mu.Lock()
 	defer s.mu.Unlock()

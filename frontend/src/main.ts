@@ -23,7 +23,7 @@ const audience = location.search.includes("audience");
 const app = document.querySelector<HTMLDivElement>("#app")!;
 app.innerHTML = audience
   ? '<main class="audience"><div class="stage"><canvas id="audience-canvas"></canvas></div></main>'
-  : `<main class="operator"><header><div><div class="eyebrow">PRESENTATION CONTROL</div><h1>PDF Slide Viewer</h1></div><div class="header-actions"><button id="open" class="primary">Open PDF</button><button id="audience">Open audience</button><button id="fullscreen">Toggle fullscreen</button></div></header><div class="status"><span id="status">Open a PDF to begin</span><span>← ↑ / → ↓ Browse cue &nbsp; · &nbsp; Enter / Space Take live</span></div><section class="previews"><article><div class="panel-heading"><div><span class="dot live-dot"></span> LIVE <small>Audience sees this page</small></div><strong id="live-label">—</strong></div><div class="stage"><canvas id="live-canvas"></canvas><div class="empty">No presentation loaded</div></div></article><article><div class="panel-heading"><div><span class="dot cue-dot"></span> CUE <small>Preview before taking live</small></div><strong id="cue-label">—</strong></div><div class="stage"><canvas id="cue-canvas"></canvas><div class="empty">Choose a PDF to get started</div></div></article></section><section class="controls"><div><label for="page">Cue page</label><div class="navigation"><button id="prev" aria-label="Previous cue page">←</button><input id="page" type="number" min="1" value="1"><span id="total">/ —</span><button id="next" aria-label="Next cue page">→</button></div></div><button id="take" class="take">Take live <span>↵</span></button></section><p class="hint">Escape exits audience fullscreen. Use Toggle fullscreen to position the audience window on another display.</p></main>`;
+  : `<main class="operator"><header><div><div class="eyebrow">PRESENTATION CONTROL</div><h1>PDF Slide Viewer</h1></div><div class="header-actions"><button id="open" class="primary">Open PDF</button><button id="audience">Open audience</button><button id="fullscreen">Toggle fullscreen</button></div></header><div class="status"><span id="status">Open a PDF to begin</span><span>← / → Previous / next slide &nbsp; · &nbsp; ↑ / ↓ Browse cue &nbsp; · &nbsp; Enter / Space Take cue live</span></div><section class="previews"><article><div class="panel-heading"><div><span class="dot live-dot"></span> LIVE <small>Audience sees this page</small></div><strong id="live-label">—</strong></div><div class="stage"><canvas id="live-canvas"></canvas><div class="empty">No presentation loaded</div></div></article><article><div class="panel-heading"><div><span class="dot cue-dot"></span> CUE <small>Preview before taking live</small></div><strong id="cue-label">—</strong></div><div class="stage"><canvas id="cue-canvas"></canvas><div class="empty">Choose a PDF to get started</div></div></article></section><section class="controls"><div><label for="page">Cue page</label><div class="navigation"><button id="prev" aria-label="Previous cue page">←</button><input id="page" type="number" min="1" value="1"><span id="total">/ —</span><button id="next" aria-label="Next cue page">→</button></div></div><button id="take" class="take">Take live <span>↵</span></button></section><p class="hint">Escape exits audience fullscreen. Use Toggle fullscreen to position the audience window on another display.</p></main>`;
 let snapshot: Snapshot = {
   generation: 0,
   revision: 0,
@@ -195,7 +195,7 @@ function update() {
 let commands: Promise<void> = Promise.resolve();
 function action(method: string, ...args: unknown[]) {
   const gen = snapshot.generation;
-  const params = ["Cue", "Move", "Take"].includes(method)
+  const params = ["Cue", "Move", "MoveLive", "Take"].includes(method)
     ? [gen, ...args]
     : args;
   const run = commands.then(async () => {
@@ -244,6 +244,18 @@ if (!audience) {
   $("fullscreen").onclick = () => void call("ToggleFullscreen");
   update();
 }
+// Left/Right (and PageUp/PageDown, which most presenter clickers send) step
+// the live slide; Up/Down browse the cue; Enter/Space take the cue live.
+const KEYS: Record<string, [string, ...number[]]> = {
+  ArrowLeft: ["MoveLive", -1],
+  PageUp: ["MoveLive", -1],
+  ArrowRight: ["MoveLive", 1],
+  PageDown: ["MoveLive", 1],
+  ArrowUp: ["Move", -1],
+  ArrowDown: ["Move", 1],
+  Enter: ["Take"],
+  " ": ["Take"],
+};
 document.addEventListener("keydown", (e) => {
   if (e.key === "Escape") {
     void call("ExitFullscreen");
@@ -257,22 +269,11 @@ document.addEventListener("keydown", (e) => {
     }
     return;
   }
-  if (
-    ["ArrowLeft", "ArrowUp", "ArrowRight", "ArrowDown", "Enter", " "].includes(
-      e.key,
-    )
-  ) {
-    e.preventDefault();
-    if (e.repeat && (e.key === "Enter" || e.key === " ")) return;
-    void action(
-      e.key === "Enter" || e.key === " " ? "Take" : "Move",
-      ...(["ArrowLeft", "ArrowUp"].includes(e.key)
-        ? [-1]
-        : ["ArrowRight", "ArrowDown"].includes(e.key)
-          ? [1]
-          : []),
-    );
-  }
+  const step = KEYS[e.key];
+  if (!step) return;
+  e.preventDefault();
+  if (e.repeat && step[0] === "Take") return;
+  void action(...step);
 });
 Events.On("presentation", (event) => {
   void accept(event.data as Snapshot);
